@@ -1,0 +1,40 @@
+Location data by jeanropke, GTAVIMap, https://jeanropke.github.io/GTAVIMap/ (retrieved 2026-12-14).
+GTAVIMap permits reuse of collected data subject to the game owner's rights.
+The menu plugin uses the numeric positions and place names only. Locations are grouped, selected and deduplicated. Coordinates are rounded to centimetres.
+The source is https://jeanropke.github.io/GTAVIMap/data/gtavi/ with the following files and https://jeanropke.github.io/GTAVIMap/locales/en.json for venue names.
+native-aerial-stunts.json, native-base-jumps.json, native-cafes-convenience.json, native-catalog-locations.json, native-charger-regions.json, native-establishments.json, native-fishing-hotspots.json, native-food-regions.json, native-gas-stations.json, native-golf-courses.json, native-jewelry-stores.json, native-minigolf-venues.json, native-races.json, native-shop-name-fallbacks.json, native-shop-regions.json, native-stunt-jumps.json, native-style-regions.json, native-thrift-regions.json, native-transport-garages.json, native-transport-world-objects.json, native-vehicle-rentals.json, native-vehicle-services.json, native-world-activities.json
+Supplementary location data
+
+GTAVIMap by jeanropke, https://jeanropke.github.io/GTAVIMap/ (retrieved 2026-12-14).
+The project permits reuse of its data subject to the rights of the game owners.
+Source files under https://jeanropke.github.io/GTAVIMap/data/gtavi/
+native-1010-murals.json, native-book-swaps.json, native-catalog-locations.json,
+native-cocaine-flamingos.json, native-collectible-cards.json, native-criminal-compounds.json,
+native-doubloons.json, native-easter-eggs.json, native-luxury-watches.json,
+native-magazine-collections.json, native-operation-regions.json, native-safes-vehicles.json,
+native-scanning-collections.json, native-scoop-containers.json, native-shop-regions.json,
+native-style-magazines.json and https://jeanropke.github.io/GTAVIMap/locales/en.json.
+Selected fixed sites and objects. Map anchor offsets, dynamic spawns, event triggers, safe codes
+and gameplay descriptions were excluded. Nearby objects can share a marker. Site availability
+depends on progress and map conditions. Numbered labels identify source positions only.
+
+Additional position research by shyncf-source, https://github.com/shyncf-source/gta6-runtime-hashes
+(retrieved 2026-12-14). See its README.md and METHOD.md. Published for modding research.
+Sources are data/map_pins.tsv for drive-through speakers, ATMs, stores, services and individual map positions, plus
+data/locations/impound_lots.tsv and data/locations/places.tsv for impound yards and public
+services. Coordinates are rounded. Labels were shortened, translated or assigned based on
+location. The public services are named buildings, which may lack normal in-game map icons.
+
+Sprite identifiers were chosen by category from https://sixstarmods.com/wiki/blips/ and checked
+against the installed game's map sprite list. Neither artwork nor game archives are included.
+
+Symbol identifiers and a subset of positions were checked against the installed 1.0.2.1 data.rpf,
+script.rpf and common.rpf. No game files are shipped. This is a fixed catalog,
+not a copy of the active game state. See tests/check_symbols.py for the local
+table check. The map pin snapshot is from one playthrough, not all game states.
+
+Technical references
+https://github.com/openragee/openrage
+https://kerosene.gg/research/handbook/map-blips/
+https://kerosene.gg/research/database/blip-styles/
+https://github.com/ArizakiDev/Kerosene-Optimized/blob/main/tools/re/blips/blip_styles.py

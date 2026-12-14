@@ -1,5 +1,7 @@
 # Menyoo DX12
 
+**Fork addon** · [Map Blips – Kartenorte im Story-Modus](crates/menyoo-map-blips/README.md) adds an optional German-language plugin for location markers. Build the plugin separately from the upstream releases linked below.
+
 A modular DirectX 12 trainer, overlay, and 1:1 shared-world co-op mod menu for Windows.
 
 [Download Latest](https://github.com/joeplenty/menyoo-dx12/releases/latest) · [Install Guide](docs/INSTALL.md) · [Features](docs/FEATURES.md) · [Multiplayer](docs/MULTIPLAYER.md) · [Changelog](CHANGELOG.md) · [Discord](https://discord.gg/P5yrCNCDFT)
