@@ -38,3 +38,32 @@ https://github.com/openragee/openrage
 https://kerosene.gg/research/handbook/map-blips/
 https://kerosene.gg/research/database/blip-styles/
 https://github.com/ArizakiDev/Kerosene-Optimized/blob/main/tools/re/blips/blip_styles.py
+
+Map Blips 0.2.0
+---------------
+native.tsv is a sorted list of candidate keys. The row number is 1-based in locations.tsv.
+A dash marks an additional ID without a catalog row. No generic markers are made from
+these IDs. The title must recognize the key and own the corresponding blip slot.
+
+region    Local 1.0.2.1 levels.rpf discovery IDs in the region section at 0xF8000000.
+          The two inspected PSIN components are 0xB29545A0 and 0x93FEA1F4.
+          Tests check the full set of nonzero IDs in those two components.
+catalog   Shop identifiers, setup tables and other location keys cross-checked with
+          GTAVIMap, the local data, and the map_shops.jsonl shop enum table from
+          https://leonidapedia.wiki/downloads/ (LeonidaPedia Map).
+anchor    Location identifiers from the GTAVIMap files listed above, cross-checked
+          with a unique catalog position and non-mission activity category.
+label     Additional localized pool and activity labels. These are only candidates.
+pin       Distinct name identifiers in shyncf-source/gta6-runtime-hashes data/map_pins.tsv.
+poi       Additional business and property identifiers in data/locations/food.tsv
+          and data/locations/properties.tsv from the same project.
+
+styles.tsv maps legacy catalog icons to built-in style and sprite identifiers from
+the local data.rpf blip table. Native rows rely on the style sprite. Family rows
+use a matching built-in group style with a sprite override for optional hints.
+The main layer always delegates rendering and card data to the title.
+
+Additional technical references
+https://github.com/letilav0/VISE/blob/main/profiles/natives.1.0.2.1.json
+https://github.com/letilav0/VISE/blob/main/docs/ui/map.md
+https://github.com/openragee/openrage/blob/main/assets/gta6_script_names/natives-gta6-labels.tsv

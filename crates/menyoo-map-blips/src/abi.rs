@@ -57,7 +57,7 @@ unsafe extern "C" fn menyoo_plugin_init(api: *const Api, info: *mut Info) -> i32
             ptr,
             info,
             c"Map Blips",
-            c"0.1.0",
+            c"0.2.0",
             c"C1yHAX",
             c"Orte auf der Spielkarte einblenden (Story-Modus)",
             super::init,

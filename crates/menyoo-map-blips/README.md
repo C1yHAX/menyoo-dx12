@@ -1,53 +1,62 @@
-# Map Blips für Menyoo DX12
+# Map Blips 0.2.0 für Menyoo DX12
 
-**Experimentelles Plugin für den Story-Modus unter Windows x64** · GTA VI 1.0.2.1 · Menyoo-Trainer mit Plugin-API v5 oder v6
+Experimentelles Plugin für **GTA VI 1.0.2.1 im Story-Modus**, Windows x64, Menyoo-Trainer mit Plugin-API v5 oder v6.
 
-Map Blips legt benannte Orte als temporäre Kartenmarker an. „Gesamte Karte aufdecken“ steuert weiterhin den Kartennebel. Beide Funktionen lassen sich unabhängig schalten. Der Spielstand, Missionsfortschritt und die Menyoo-Konfiguration bleiben unverändert.
+## Karte mit den Originalorten
 
-## Benutzung
+1. Beende das Spiel. Kopiere die DLL nach `menyooStuff\plugins\menyoo_map_blips.dll` im aktiven Runner-Ordner. Verwende nur eine Version des Plugins.
+2. Öffne im Story-Modus **F7 → Plugins → Map Blips** und aktiviere **Kartenblips anzeigen**. Alle Schalter starten ausgeschaltet.
+3. Lass das Spiel einige Sekunden unpausiert weiterlaufen. Prüfe **Status**, öffne die Karte und fokussiere ein Geschäft. Für die reine Spielansicht lass die drei zusätzlichen Schalter aus.
 
-1. Kopiere `menyoo_map_blips.dll` nach `menyooStuff\plugins\` neben dem verwendeten Runner. Lass die vorhandene Menyoo-DLL und die Konfiguration an ihrem Platz.
-2. Starte den Story-Modus. Bei laufendem Spiel kannst du unter **Plugins → Reload Plugins** neu laden.
-3. Öffne **F7 → Plugins → Map Blips**. Jeder Schalter funktioniert unabhängig. Alle drei starten ausgeschaltet.
+Die Spielkarte übernimmt Standort, Symbol, Farben, Filter, Beschriftung und die Infokarte, soweit das Spiel sie für den Ort anbietet. Die Funktion „Gesamte Karte aufdecken“ bleibt unabhängig und regelt den Kartennebel. Das Plugin ruft keine dauerhafte Freischaltung auf. Bereits entdeckte, gesperrte und ausgeblendete Orte bleiben unter der Kontrolle des Spiels.
 
-| Schalter | Auswahl mit Standardkatalog |
+| Schalter | Funktion |
 |---|---|
-| **Kartenblips anzeigen** | 2.434 reguläre Orte, etwa Tankstellen, Werkstätten, Geschäfte, Friseure, Freizeitangebote und Haltestellen. |
-| **Fundorte** | 1.738 Sammelorte für Karten, Uhren, Dublonen, Bücher, Magazine, Flamingos, Fotos, Musik und weitere Sammlungen. Auch schon eingesammelte Objekte bleiben markiert. |
-| **Geheimnisse** | 413 versteckte Orte, Tresore und Unterwasserziele. Mit den geprüften lokalen Menyoo-Katalogen kommen 123 Atlas-Orte hinzu. |
+| **Kartenblips anzeigen** | Prüft 1.746 Orts-IDs gegen das Ortsverzeichnis der laufenden Spielwelt. Die Auswahl unter **Kategorien** begrenzt die Gruppen. |
+| **Weitere Ortshinweise** | 764 zusätzliche Koordinaten ohne zugeordnete Orts-ID, zum Beispiel Haltestellen und Spielautomaten. Verwendet dieselben Kategorien. |
+| **Fundorte** | 1.738 zusätzliche Sammelorte. Auch bereits eingesammelte Objekte bleiben sichtbar. |
+| **Geheimnisse** | 413 versteckte Orte und bis zu 123 weitere Orte aus den geprüften lokalen Menyoo-Weltatlanten. Enthält Spoiler. |
 
-Über **Kategorien**, **Fundorte filtern** und **Geheimnisse filtern** kannst du für jede Auswahl einzelne Gruppen ausblenden. Lass das Spiel während des Aufbaus kurz weiterlaufen. **Status** zeigt die Anzahl erstellter und ausgewählter Marker an. Bei knappem Platz bleibt eine Reserve für das Spiel frei. Wähle dann weniger Kategorien.
+Die drei Zusatzebenen sind unabhängig schaltbare, benannte Koordinaten. Für solche Hinweise gibt es keine garantierte Spiel-Infokarte. Sie können mit vorhandenen Markern überlappen. Ihre Darstellung nutzt Stile aus den Spieldaten. Bei Symbolen ohne eigenen Stil wählt das Plugin einen passenden Gruppenstil. **Fundorte filtern** und **Geheimnisse filtern** schränken die Sammlungen ein.
 
-Beim Ausschalten werden eigene Marker schrittweise entfernt. Vor **Unload All Plugins** am besten ausschalten und den Stand von 0 Markern abwarten. Falls du direkt neu lädst, wird die Bereinigung beim nächsten Spiel-Tick fortgesetzt. Ohne erneutes Laden können die Marker bis zum Spielende stehen bleiben. Zur Deinstallation genügt es, die Plugin-DLL bei beendetem Spiel zu entfernen.
+## Was „Status“ zählt
 
-## Umfang und Grenzen
+- **Entdeckt** zählt bereits bekannte Orte der Auswahl. Das Spiel entscheidet selbst, ob diese sichtbar sind.
+- **Verknüpft** zählt zusätzlich eingeblendete Orte mit einer geprüften Rückverknüpfung vom Blip zur Orts-ID und zum selben Karteneintrag. Der Wert gibt keine Auskunft über geöffnete Infokarten.
+- **Offen** zählt die ausstehenden Kartenaktualisierungen. **Hinweise** zeigt angelegte und ausgewählte zusätzliche Marker an.
+- `menyooStuff\plugins.log` nennt außerdem fehlende Ortseinträge, gesperrte Orte und Einträge ohne bestätigten Blip. „Eager Beaver Express“ und die benachbarte Tankstelle sind dort mit den Schlüsseln `69FDDB54` und `416906E5` getrennt aufgeführt.
 
-- Der mitgelieferte Katalog enthält 4.585 feste Positionen aus 60 Kategorien. Der optionale lokale Weltatlas stammt aus `menyooStuff\names.json`. Das Plugin filtert nahe Duplikate. Mit 4.1.0 und 4.3.0 wurden insgesamt 4.708 Standorte eingelesen.
-- Das Plugin legt keine Missionssymbole, Storykontakte oder Ziele aus aktiven Missionen an. Vorhandene Spielmarker bleiben erhalten. Es gibt keine vollständige Liste aller zur Laufzeit erzeugten Blips für jeden Spielstand.
-- Ein Symbol bezeichnet einen Standort. Es gibt keine Garantie, dass der Ort bereits geöffnet, zugänglich oder freigeschaltet ist. Laufende Missionen, bewegliche Ziele und Zufallsereignisse verwaltet das Spiel. Eigene Marker können sich mit bereits entdeckten Symbolen überschneiden.
-- Die Anzeige hängt von Zoom, Kartenfiltern und verfügbaren Plätzen ab. Der Zähler bestätigt angelegte Ressourcen. Die tatsächliche Darstellung muss im Spiel geprüft werden. Der reine Online-Build wird abgelehnt. Im kombinierten Build nur im Einzelspieler verwenden.
-- Bei Problemen stehen Meldungen unter **Status** und in `menyooStuff\plugins.log`. „Spielversion nicht unterstützt“ bedeutet, dass die geprüften Spielroutinen abweichen. „Karte noch nicht bereit“ kann während eines Ladebildschirms erscheinen.
+Wenn der Platz knapp wird, schalte zuerst die Zusatzebenen aus. Für eigene Spielmarker und Wegpunkte bleibt eine Reserve frei. Zoom, Kartenfilter, Fortschritt, Uhrzeit und die geladene Spielwelt können die Anzeige begrenzen. Bewegliche Ziele, Missionsziele und Zufallsereignisse fügt das Plugin nicht hinzu. Der Katalog ist keine vollständige Aufzählung aller im Spiel möglichen Zustände.
 
-## Entwicklung und Tests
+## Ausschalten und Kompatibilität
 
-Aus dem Stammverzeichnis des Forks mit Rust 1.88+ für Windows x64 und Python 3 ausführen.
+Beim Ausschalten wertet das Spiel die betroffenen Orte erneut mit ihrem tatsächlichen Zustand aus. Natürlich entdeckte Orte bleiben erhalten. Nur die zusätzlichen Koordinaten werden über eigene Marker-Handles entfernt. Vor dem Entladen die Ebenen ausschalten und abwarten, bis **Offen** und die Anzahl angelegter Hinweise bei null stehen. Bei einem direkten Neuladen übernimmt der nächste Spiel-Tick die ausstehende Bereinigung. Zur Deinstallation die Plugin-DLL bei beendetem Spiel entfernen.
+
+Der reine Online-Build wird abgelehnt. Im kombinierten Build nur im Story-Modus verwenden. Bei abweichendem Spielcode stoppt das Plugin. Es verwendet interne, versionsabhängige Spielroutinen. Bei Problemen das Plugin deaktivieren und den letzten Eintrag in `plugins.log` prüfen.
+
+## Technische Details und Prüfungen
+
+Der öffentliche [Menyoo-Bausatz](../../docs/PLUGIN_SDK.md) bietet keinen direkten Zugriff auf die Ortskarten. Das Plugin prüft 22 Codeabschnitte des Spiels und die laufenden Datenstrukturen. Es verarbeitet bis zu sechs Orte pro Spiel-Tick. Unter der Sperre der Kartenverwaltung setzt es das Entdeckungsbit im Arbeitsspeicher für die Dauer einer einzelnen Kartenberechnung und nimmt es danach sofort zurück. Der reguläre Entdeckungsablauf mit Fortschrittsmeldungen wird nicht aufgerufen. Das Plugin bearbeitet weder Spielstände auf der Festplatte noch ausführbaren Spielcode. Die Anzeige im laufenden Spiel und mögliche Nebenwirkungen auf anderen Threads bleiben separat zu prüfen.
+
+Aus dem Stammverzeichnis des Forks mit Rust 1.88+ für Windows x64 und Python 3 ausführen. Für den optionalen EXE-Abgleich wird `pefile` benötigt.
 
 ```powershell
+$game = 'E:\Games\Rockstar Games\GTAVI'
+$env:MENYOO_TEST_STUFF = "$env:LOCALAPPDATA\larp\menyooStuff"
+$env:MENYOO_TEST_GAME = "$game\game_scarlett_master.exe"
 cargo test --workspace
 cargo clippy -p menyoo-map-blips --all-targets --no-deps -- -D warnings
 cargo build --release -p menyoo-map-blips
 python -B crates/menyoo-map-blips/tests/smoke.py
-python -B crates/menyoo-map-blips/tests/check_symbols.py "<Spielordner>\data.rpf"
+python -B crates/menyoo-map-blips/tests/check_symbols.py "$game\data.rpf"
+python -B crates/menyoo-map-blips/tests/check_cards.py "$game\data.rpf"
+python -B crates/menyoo-map-blips/tests/check_regions.py "$game\levels.rpf"
 ```
 
-Der Symboltest liest die Kartentabelle der lokal installierten Version 1.0.2.1 nur zur Prüfung. Er vergleicht alle verwendeten Symbolnamen mit den 1.609 Symbol-IDs und prüft den Kartenstil gegen 1.101 Stil- und Modifikator-IDs. Viele dieser Symbole gehören zu Statusanzeigen oder Missionen und bezeichnen keine festen Orte.
+Der lokale Abgleich der beiden untersuchten Regionstabellen findet 1.029 eindeutige Entdeckungs-IDs. 717 weitere Kandidaten stammen aus Katalogen, Kartenpunkten und Namen. In den deutschen und englischen Sprachdaten ergeben 1.146 Schlüssel direkte Namenstreffer und 820 davon einen passenden Beschreibungsschlüssel. Manche Orte verwenden andere Schlüssel oder dynamische Inhalte. Der Test prüft vorhandene Texte und die Trennung von Minimarkt und Tankstelle. Er prüft keine dynamischen Angaben zu Beutewert oder Sicherheit.
 
-Die DLL liegt in `target\release\`. Optional prüft `MENYOO_TEST_STUFF` beim Rust-Test den Weltatlas aus dem angegebenen Menyoo-Ordner. Mit `MENYOO_TEST_GAME` als Pfad zur Spiel-EXE vergleicht der Python-Test die Funktionsprüfsummen direkt mit der Datei. Dafür wird das Python-Paket `pefile` benötigt. Die EXE wird dabei nicht gestartet.
-
-Der öffentliche Plugin-Bausatz hat keinen eigenen Aufruf für Kartenzeichen. Das Plugin nutzt daher versionsgebundene Ressourcenfunktionen des Spiels. Vor den Aufrufen prüft es acht Codeabschnitte, den Kartenmanager, die Speicherstruktur und den Kartenstil. Änderungen laufen in Gruppen von höchstens zwölf Orten pro Spiel-Tick. Vor der Freigabe müssen Generation, Positionsobjekt und Koordinaten zum eigenen Marker passen. Ein Neuladen mit aktiven Markern übergibt die ausstehende Bereinigung über eine prozessgebundene temporäre Datei unter `%TEMP%`. Der Plugin-Code schreibt weder Patches noch Spielstandsdaten.
-
-Die Tests bilden die Host-Schnittstellen und den Lebenszyklus der Marker nach. Prüfe im Spiel zusätzlich mit einer einzelnen Gruppe, ob die Pausenkarte Symbole und Namen anzeigt. Setze einen Wegpunkt, schalte die Gruppe mehrfach um und prüfe, ob der Wegpunkt erhalten bleibt. Teste danach die gesamte Liste, einen Charakterwechsel und das Neuladen.
+Für den Sichttest einen bereits besuchten und einen unbekannten Minimarkt vergleichen. Achte beim Fokussieren auf Farbe, Titel, Beschreibung, Besonderheiten, Sicherheitsstufe und Beutewert. Prüfe zusätzlich Kartenfilter, einen gesetzten Wegpunkt, Ausschalten, erneutes Einschalten und den natürlichen Besuch eines eingeblendeten Ortes. Die automatisierten Tests simulieren den Host und den Lebenszyklus der Karteneinträge.
 
 ## Quellen
 
-Die Ortsdaten stammen von [GTAVIMap](https://jeanropke.github.io/GTAVIMap/) und [GTA6 Runtime Hashes](https://github.com/shyncf-source/gta6-runtime-hashes). Die Symbolnamen wurden mit [SixStarMods](https://sixstarmods.com/wiki/blips/) abgeglichen. Der Abgleich erfolgte mit [OpenRage](https://github.com/openragee/openrage) und einem unabhängigen Leser der Kartentabelle. Die [Quellenliste](data/SOURCES.txt) dokumentiert die Herkunft der Daten. Der Katalog enthält keine Grafiken. Technische Referenzen sind die [Menyoo-Schnittstelle](../../docs/PLUGIN_SDK.md), [Kerosene zu Kartenmarkern](https://kerosene.gg/research/handbook/map-blips/) und [VISE zu Koordinatenmarkern](https://github.com/letilav0/VISE/blob/main/docs/re-deep/blips-and-cash-1.0.2.1.md).
+Die [Quellenliste](data/SOURCES.txt) dokumentiert Daten und Zuordnungen. Grundlage sind die lokal installierten Spieldateien, [GTAVIMap](https://jeanropke.github.io/GTAVIMap/), [GTA6 Runtime Hashes](https://github.com/shyncf-source/gta6-runtime-hashes), [LeonidaPedia](https://leonidapedia.wiki/downloads/), [OpenRage](https://github.com/openragee/openrage), [Kerosene](https://kerosene.gg/research/handbook/map-blips/) und [VISE](https://github.com/letilav0/VISE). Es werden keine Spielgrafiken oder Sprachpakete mitgeliefert.

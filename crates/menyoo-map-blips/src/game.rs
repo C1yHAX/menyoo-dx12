@@ -12,12 +12,27 @@ const POOL: u64 = 0x07bc6828;
 const MANAGER: u64 = 0x0999abd0;
 const POINT: u64 = 0x066e0090;
 const STYLES: u64 = 0x0999aa00;
-const STORE: u32 = 0xff09764c; // blip_style_store
+mod locations;
+pub use locations::{View, ViewState};
 const STRIDE: u64 = 0x150;
 
 // FNV-1a of the first 64 bytes of each entry, including lookup and text-copy
 // helpers. Fail closed on different title builds; never call a guessed RVA.
 const CHECKS: &[(u64, u64)] = &[
+    (locations::REFRESH, 0x76aba3203ba494e1),
+    (0x0080eeb4, 0xc5263e05060e7528),
+    (0x0080fd2c, 0xd31d03be0f7f2731),
+    // Use stable windows after the loader-specific thread-local loads.
+    (0x055b8f45, 0x259b365142600925),
+    (0x02f04fe0, 0x3e121840c85335cf),
+    (locations::SLOT_HANDLE, 0xeb01e09bcfd64685),
+    (locations::ENTER + 0x1b, 0x51afcad62885a485),
+    (locations::LEAVE, 0x1512f5f74941012a),
+    (0x053eb690, 0xeb72602141282043),
+    (locations::FIND_SLOT, 0xe1fbe0a629753ab2),
+    (0x02f6a890, 0xde155727dbe1a488),
+    (0x00c192b0, 0xd36aa4fe746eaefa),
+    (0x0040f010, 0x7b27d7fc901cde83),
     (CREATE, 0xbca34ae5ee237845),
     (RELEASE, 0xd2c9e14773d8d0eb),
     (SPRITE, 0x19a4115516bcb46e),
@@ -86,6 +101,7 @@ pub struct Game<M = PluginContext> {
     release: Release,
     sprite: SetSprite,
     name: SetName,
+    locations: locations::Api,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -126,6 +142,11 @@ impl Game {
     pub fn bind(ctx: PluginContext) -> Option<Self> {
         let base = ctx.game_base();
         if !pointer(base)
+            || ctx.safe_read::<[u8; 18]>(base + locations::ENTER)
+                != Some([
+                    0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b,
+                    0x69, 0x1c, 0x48, 0x8b, 0x19,
+                ])
             || !CHECKS.iter().all(|&(offset, expected)| {
                 ctx.safe_read::<[u8; 64]>(base + offset)
                     .is_some_and(|b| digest(&b) == expected)
@@ -139,6 +160,7 @@ impl Game {
             Some(Self {
                 base,
                 ctx,
+                locations: locations::Api::bind(base),
                 create: std::mem::transmute::<usize, Create>((base + CREATE) as usize),
                 release: std::mem::transmute::<usize, Release>((base + RELEASE) as usize),
                 sprite: std::mem::transmute::<usize, SetSprite>((base + SPRITE) as usize),
@@ -149,7 +171,7 @@ impl Game {
 }
 
 impl<M: Memory> Game<M> {
-    pub fn style_ready(&self) -> bool {
+    pub fn style_ready(&self, style: u32) -> bool {
         // Sorted table of 40-byte style descriptors, keyed by JOAAT.
         let Some(data) = self
             .ctx
@@ -166,8 +188,8 @@ impl<M: Memory> Game<M> {
         while lo < hi {
             let mid = (lo + hi) / 2;
             match self.ctx.safe_read::<u32>(data + 40 * mid) {
-                Some(STORE) => return true,
-                Some(key) if key < STORE => lo = mid + 1,
+                Some(key) if key == style => return true,
+                Some(key) if key < style => lo = mid + 1,
                 Some(_) => hi = mid,
                 None => break,
             }
@@ -250,13 +272,16 @@ impl<M: Memory> Game<M> {
     }
 
     pub fn add(&self, pool: Pool, place: &Place) -> Option<Marker> {
+        if place.linked || !self.style_ready(place.style) {
+            return None;
+        }
         let [x, y, z] = place.xyz;
         let position = Position([x, y, z, 0.0]);
         let mut resource = Resource::default();
         // SAFETY: simulation tick with active manager, style & free pool slots.
         // The constructor copies the aligned point and retains one reference.
         unsafe {
-            (self.create)(&mut resource, &STORE, &position);
+            (self.create)(&mut resource, &place.style, &position);
         }
         if resource.handle == 0 || resource.owner != 0 {
             return None;
@@ -277,7 +302,9 @@ impl<M: Memory> Game<M> {
         // SAFETY: inspected a live point. The game copies the C string in both
         // immediate and queued paths. No pointer into this DLL is retained.
         unsafe {
-            (self.sprite)(marker.handle, place.sprite, 0);
+            if place.override_sprite {
+                (self.sprite)(marker.handle, place.sprite, 0);
+            }
             (self.name)(blip, &label);
         }
         Some(marker)

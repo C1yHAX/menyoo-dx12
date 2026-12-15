@@ -5,7 +5,7 @@ mod catalog;
 mod game;
 
 use catalog::{ALL, GROUPS, Layer, Place, layer_mask};
-use game::{Game, Marker};
+use game::{Game, Marker, View, ViewState};
 use menyoo_plugin_sdk::PluginContext;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 const TITLE: &str = "Map Blips";
 const BATCH: usize = 12;
+const NATIVE_BATCH: usize = 6;
+const HINTS: u32 = 1 << 31;
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 const REGULAR: u32 = layer_mask(Layer::Regular);
@@ -38,6 +40,11 @@ impl Selection {
         self.layers & self.groups
     }
 
+    fn overlay_mask(&self) -> u32 {
+        let optional = if self.layers & HINTS != 0 { REGULAR } else { 0 };
+        (self.layers & !REGULAR | optional) & self.groups
+    }
+
     fn set_layer(&mut self, mask: u32, on: bool) {
         if on {
             self.layers |= mask;
@@ -56,17 +63,38 @@ struct Session {
     error: Option<&'static str>,
     next_check: Instant,
     cursor: usize,
+    views: Vec<View>,
+    native_pending: VecDeque<usize>,
+    view_cursor: usize,
+    next_scan: Instant,
 }
 
 impl Session {
     fn plan(&mut self) {
-        let mask = self.selection.mask();
+        let native = self.selection.mask() & REGULAR;
+        self.native_pending.clear();
+        // Re-evaluate the old selection with the original flags first.
+        for (i, view) in self.views.iter_mut().enumerate() {
+            if native & view.site.group == 0 {
+                if view.touched {
+                    self.native_pending.push_back(i);
+                } else {
+                    view.state = ViewState::Off;
+                }
+            }
+        }
+        for (i, view) in self.views.iter().enumerate() {
+            if native & view.site.group != 0 {
+                self.native_pending.push_back(i);
+            }
+        }
+        let mask = self.selection.overlay_mask();
         self.pending.clear();
         // Always release unwanted markers first, including on rapid toggles.
         for remove in [true, false] {
             for (i, p) in self.places.iter().enumerate() {
                 let present = self.markers[i].is_some();
-                let wanted = mask & p.group != 0;
+                let wanted = !p.linked && mask & p.group != 0;
                 if present != wanted && remove == present {
                     self.pending.push_back(i);
                 }
@@ -80,10 +108,37 @@ impl Session {
         let total = self
             .places
             .iter()
-            .filter(|p| p.group & self.selection.mask() != 0)
+            .filter(|p| !p.linked && p.group & self.selection.overlay_mask() != 0)
             .count();
         let count = self.markers.iter().flatten().count();
-        let msg = format!("{count} Marker angelegt, {total} Orte gewählt.");
+        let n = |state| {
+            self.views
+                .iter()
+                .filter(|v| v.state == state && v.site.group & self.selection.mask() != 0)
+                .count()
+        };
+        let known = n(ViewState::Known);
+        let visible = n(ViewState::Visible);
+        let waiting = self.native_pending.len();
+        let msg = format!(
+            "{known} entdeckt, {visible} verknüpft, {waiting} offen. Hinweise {count}/{total}."
+        );
+        ctx.log_info(&format!(
+            "Map Blips - ohne Ort/Slot {}, gesperrt {}, ohne bestätigten Blip {}",
+            n(ViewState::Missing),
+            n(ViewState::Blocked),
+            n(ViewState::Empty)
+        ));
+        for view in &self.views {
+            if view.site.group & self.selection.mask() != 0
+                && matches!(view.site.key, 0x69fddb54 | 0x416906e5)
+            {
+                ctx.log_info(&format!(
+                    "Map Blips - Eager Beaver {:08X} {:?}",
+                    view.site.key, view.state
+                ));
+            }
+        }
         ctx.notify(TITLE, self.error.unwrap_or("Kartenorte"), &msg);
         ctx.log_info(&format!("{TITLE} - {msg} {}", self.error.unwrap_or("")));
     }
@@ -97,8 +152,11 @@ impl Session {
     }
 
     fn step(&mut self, ctx: PluginContext) {
-        let mask = self.selection.mask();
-        if (self.pending.is_empty() && mask == 0) || Instant::now() < self.next_check {
+        let mask = self.selection.overlay_mask();
+        let native = self.selection.mask() & REGULAR;
+        if (self.pending.is_empty() && self.native_pending.is_empty() && mask == 0 && native == 0)
+            || Instant::now() < self.next_check
+        {
             return;
         }
         if ctx.game_base() == 0 || ctx.local_ped().is_none() {
@@ -116,9 +174,100 @@ impl Session {
             self.pause(ctx, "Karte noch nicht bereit");
             return;
         };
-        if self.pending.is_empty() {
-            // Validate a bounded slice after load/reset. Never recreate the
-            // entire catalog just because the player switched characters.
+        let mut spare = pool.spare();
+        let working = !self.native_pending.is_empty() || !self.pending.is_empty();
+        // Free plugin-owned coordinates first, even if the native table is loading.
+        for _ in 0..BATCH {
+            let Some(&i) = self.pending.front() else {
+                break;
+            };
+            let place = &self.places[i];
+            if !place.linked && place.group & mask != 0 {
+                break;
+            }
+            if let Some(marker) = self.markers[i]
+                && game.remove(pool, marker, place).is_none()
+            {
+                self.pause(ctx, "Warte auf lesbare Kartendaten");
+                return;
+            }
+            self.markers[i] = None;
+            self.pending.pop_front();
+        }
+        if self
+            .pending
+            .front()
+            .is_some_and(|&i| self.markers[i].is_some())
+        {
+            return;
+        }
+        if !self.native_pending.is_empty() {
+            if !game.locations_ready() {
+                self.pause(ctx, "Warte auf die Ortsdaten des Spiels");
+                return;
+            }
+            for _ in 0..NATIVE_BATCH {
+                let Some(&i) = self.native_pending.front() else {
+                    break;
+                };
+                let view = &mut self.views[i];
+                let on = view.site.group & native != 0;
+                if !game.update_site(pool, view, on, &mut spare) {
+                    if on && spare < 32 {
+                        self.pause(ctx, "Karte voll – weniger Gruppen wählen");
+                    } else {
+                        // Busy evaluator. Give other places a turn on the next tick.
+                        self.native_pending.rotate_left(1);
+                    }
+                    return;
+                }
+                self.native_pending.pop_front();
+            }
+            if !self.native_pending.is_empty() {
+                return;
+            }
+            self.next_scan = Instant::now() + Duration::from_secs(2);
+        } else if native != 0 && Instant::now() >= self.next_scan && game.locations_ready() {
+            // Game state can change after a natural visit, a save load or a
+            // character switch. Check a bounded slice, never retain a pointer.
+            for _ in 0..NATIVE_BATCH {
+                let view = &mut self.views[self.view_cursor];
+                if view.site.group & native != 0 && !game.update_site(pool, view, true, &mut spare)
+                {
+                    break;
+                }
+                self.view_cursor += 1;
+                if self.view_cursor == self.views.len() {
+                    self.view_cursor = 0;
+                    self.next_scan = Instant::now() + Duration::from_secs(3);
+                    break;
+                }
+            }
+        }
+        for _ in 0..BATCH {
+            let Some(&i) = self.pending.front() else {
+                break;
+            };
+            let place = &self.places[i];
+            if place.linked || place.group & mask == 0 {
+                return;
+            }
+            if spare == 0 {
+                self.pause(ctx, "Karte voll – weniger Gruppen wählen");
+                return;
+            }
+            let Some(marker) = game.add(pool, place) else {
+                self.pause(ctx, "Hinweis oder Kartenstil nicht verfügbar");
+                return;
+            };
+            self.markers[i] = Some(marker);
+            self.pending.pop_front();
+            spare -= 1;
+        }
+        if self.pending.is_empty() && working {
+            self.error = None;
+            self.status(ctx);
+        } else if self.pending.is_empty() && mask != 0 {
             for _ in 0..BATCH {
                 let i = self.cursor;
                 self.cursor = (self.cursor + 1) % self.places.len();
@@ -126,60 +275,20 @@ impl Session {
                     && game.owns(pool, marker, &self.places[i]) == Some(false)
                 {
                     self.markers[i] = None;
-                    if mask & self.places[i].group != 0 {
+                    if !self.places[i].linked && mask & self.places[i].group != 0 {
                         self.pending.push_back(i);
                     }
                 }
             }
-            self.next_check = Instant::now() + Duration::from_millis(100);
-            return;
-        }
-        let mut spare = pool.spare();
-        let mut checked_style = false;
-        for _ in 0..BATCH {
-            let Some(&i) = self.pending.front() else {
-                break;
-            };
-            let place = &self.places[i];
-            if place.group & mask == 0 {
-                if let Some(marker) = self.markers[i]
-                    && game.remove(pool, marker, place).is_none()
-                {
-                    self.pause(ctx, "Warte auf lesbare Kartendaten");
-                    return;
-                }
-                self.markers[i] = None;
-            } else if self.markers[i].is_none() {
-                if spare == 0 {
-                    self.pause(ctx, "Karte voll – weniger Gruppen wählen");
-                    return;
-                }
-                if !checked_style && !game.style_ready() {
-                    self.pause(ctx, "Warte auf Kartensymbole");
-                    return;
-                }
-                checked_style = true;
-                let Some(marker) = game.add(pool, place) else {
-                    self.pause(ctx, "Marker konnte nicht angelegt werden");
-                    return;
-                };
-                self.markers[i] = Some(marker);
-                spare -= 1;
-            }
-            self.pending.pop_front();
-        }
-        if self.pending.is_empty() {
-            self.error = None;
-            self.status(ctx);
         }
     }
 }
 
 fn change(f: impl FnOnce(&mut Selection)) {
     if let Some(s) = SESSION.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        let old = s.selection.mask();
+        let old = (s.selection.mask(), s.selection.overlay_mask());
         f(&mut s.selection);
-        if s.selection.mask() != old {
+        if (s.selection.mask(), s.selection.overlay_mask()) != old {
             s.plan();
         }
     }
@@ -195,6 +304,7 @@ fn init(ctx: PluginContext) -> Result<(), String> {
         .ok()
         .and_then(|p| p.parent().map(|p| p.join("menyooStuff")));
     let places = catalog::load(folder.as_deref())?;
+    let views: Vec<_> = catalog::sites()?.into_iter().map(View::new).collect();
     let menu = ctx
         .register_submenu(TITLE, "Feste Orte auf der Karte im Story-Modus")
         .ok_or("Cannot create Map Blips submenu")?;
@@ -202,7 +312,12 @@ fn init(ctx: PluginContext) -> Result<(), String> {
         (
             REGULAR,
             "Kartenblips anzeigen",
-            "Alle regulären Orte ohne Missionsziele. Über Kategorien einzeln filterbar.",
+            "Originalorte über die Spielkarte anzeigen. GTA VI bestimmt Symbol, Farbe und verfügbare Infokarte.",
+        ),
+        (
+            HINTS,
+            "Weitere Ortshinweise",
+            "Zusätzliche Koordinaten ohne eindeutige Orts-ID. Keine Original-Infokarten. Kategorien wie bei Kartenblips.",
         ),
         (
             FINDS,
@@ -215,8 +330,17 @@ fn init(ctx: PluginContext) -> Result<(), String> {
             "Versteckte Orte, Tresore und Weltatlas anzeigen. Enthält Spoiler.",
         ),
     ] {
-        let n = places.iter().filter(|p| p.group & layer != 0).count();
-        if menu.on_toggle(title, &format!("{n} Orte. {desc}"), false, move |on| {
+        let help = if layer == REGULAR {
+            desc.to_owned()
+        } else {
+            let groups = if layer == HINTS { REGULAR } else { layer };
+            let n = places
+                .iter()
+                .filter(|p| !p.linked && p.group & groups != 0)
+                .count();
+            format!("{n} Hinweise. {desc}")
+        };
+        if menu.on_toggle(title, &help, false, move |on| {
             change(|s| s.set_layer(layer, on));
         }) == 0
         {
@@ -225,7 +349,7 @@ fn init(ctx: PluginContext) -> Result<(), String> {
     }
     if menu.on_action(
         "Status",
-        "Anzahl der Marker und gewählten Orte anzeigen.",
+        "Verknüpfte Spielorte und separate Hinweise zählen. Infos zu fehlenden Orten stehen im Plugin-Log.",
         move || {
             if let Some(s) = SESSION.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 s.status(ctx);
@@ -245,13 +369,17 @@ fn init(ctx: PluginContext) -> Result<(), String> {
             .ok_or("Cannot create category submenu")?;
         for (i, g) in GROUPS.iter().enumerate().filter(|(_, g)| g.layer == layer) {
             let bit = 1u32 << i;
-            let count = places.iter().filter(|p| p.group == bit).count();
-            if count == 0 {
+            let count = places
+                .iter()
+                .filter(|p| !p.linked && p.group == bit)
+                .count();
+            let ids = views.iter().filter(|v| v.site.group == bit).count();
+            if count + ids == 0 {
                 continue;
             }
             if groups.on_toggle(
                 g.title,
-                &format!("{count} Orte auf der Karte."),
+                &format!("{ids} Orts-IDs, {count} separate Hinweise."),
                 true,
                 move |on| {
                     change(|s| {
@@ -269,6 +397,7 @@ fn init(ctx: PluginContext) -> Result<(), String> {
         }
     }
     let n = places.len();
+    let site_count = views.len();
     let mut session = Session {
         places,
         markers: vec![None; n],
@@ -278,11 +407,18 @@ fn init(ctx: PluginContext) -> Result<(), String> {
         error: None,
         next_check: Instant::now(),
         cursor: 0,
+        views,
+        native_pending: VecDeque::new(),
+        view_cursor: 0,
+        next_scan: Instant::now(),
     };
     restore(&mut session);
     session.plan();
     *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
-    ctx.log_info(&format!("{TITLE} - {n} Orte, SDK v{}", ctx.api_version()));
+    ctx.log_info(&format!(
+        "{TITLE} 0.2.0 - {site_count} Orts-IDs, SDK v{}",
+        ctx.api_version()
+    ));
     Ok(())
 }
 
@@ -344,8 +480,14 @@ fn shutdown(ctx: PluginContext) {
         .enumerate()
         .filter_map(|(i, m)| m.map(|m| (i, m.handle, m.provider)))
         .collect();
-    if !rows.is_empty()
-        && let Ok(data) = serde_json::to_vec(&rows)
+    let touched: Vec<_> = s
+        .views
+        .iter()
+        .filter(|v| v.touched)
+        .map(|v| v.site.key)
+        .collect();
+    if (!rows.is_empty() || !touched.is_empty())
+        && let Ok(data) = serde_json::to_vec(&(rows, touched))
         && std::fs::write(journal(), data).is_err()
     {
         ctx.log_warn("Map Blips - could not save pending cleanup for hot reload");
@@ -356,8 +498,18 @@ fn restore(s: &mut Session) {
     let path = journal();
     if path.metadata().is_ok_and(|m| m.len() <= 256 * 1024)
         && let Ok(bytes) = std::fs::read(&path)
-        && let Ok(rows) = serde_json::from_slice::<Vec<(usize, u32, u64)>>(&bytes)
     {
+        type Rows = Vec<(usize, u32, u64)>;
+        let Ok((rows, touched)) = serde_json::from_slice::<(Rows, Vec<u32>)>(&bytes)
+            .or_else(|_| serde_json::from_slice::<Rows>(&bytes).map(|rows| (rows, Vec::new())))
+        else {
+            return;
+        };
+        for key in touched {
+            if let Ok(i) = s.views.binary_search_by_key(&key, |v| v.site.key) {
+                s.views[i].touched = true;
+            }
+        }
         for (i, handle, provider) in rows {
             if let Some(slot) = s.markers.get_mut(i) {
                 *slot = Some(Marker { handle, provider });
@@ -385,10 +537,20 @@ mod tests {
         s.groups &= !1;
         s.set_layer(FINDS, false);
         assert_eq!(s.mask(), REGULAR & !1);
+        assert_eq!(s.overlay_mask(), 0);
+        s.set_layer(HINTS, true);
+        s.set_layer(REGULAR, false);
+        assert_eq!(s.mask(), 0);
+        assert_eq!(s.overlay_mask(), REGULAR & !1);
     }
     #[test]
     fn changes_during_build_release_first_and_keep_existing() {
         let places = catalog::load(None).unwrap();
+        let views = catalog::sites()
+            .unwrap()
+            .into_iter()
+            .map(View::new)
+            .collect();
         let mut s = Session {
             markers: vec![None; places.len()],
             places,
@@ -398,35 +560,33 @@ mod tests {
             error: None,
             next_check: Instant::now(),
             cursor: 0,
+            views,
+            native_pending: VecDeque::new(),
+            view_cursor: 0,
+            next_scan: Instant::now(),
         };
         s.plan();
         assert!(s.pending.is_empty());
         s.selection.set_layer(REGULAR, true);
         s.plan();
-        assert_eq!(s.pending.len(), 2434);
-        s.selection.set_layer(FINDS, true);
+        assert_eq!(s.native_pending.len(), s.views.len());
+        assert!(s.pending.is_empty());
+        s.views[0].touched = true;
+        s.selection.set_layer(FINDS | SECRETS | HINTS, true);
         s.plan();
-        assert_eq!(s.pending.len(), 2434 + 1738);
-        s.selection.set_layer(SECRETS, true);
-        s.plan();
-        assert_eq!(s.pending.len(), 4585);
+        assert_eq!(s.pending.len(), 4585 - 1670);
+        assert!(s.pending.iter().all(|i| !s.places[*i].linked));
         let last = s.places.len() - 1;
         s.markers[last] = Some(Marker {
             handle: 257,
             provider: 123,
         });
-        s.markers[0] = Some(Marker {
-            handle: 258,
-            provider: 124,
-        });
-        s.selection.set_layer(SECRETS, false);
-        s.selection.groups = 1;
+        s.selection.set_layer(SECRETS | REGULAR, false);
         s.plan();
         assert_eq!(s.pending[0], last);
-        assert!(!s.pending.contains(&0));
-        assert_eq!(s.pending.len(), 63);
-        s.selection.set_layer(ALL, false);
+        assert_eq!(s.native_pending, [0]);
+        s.selection.set_layer(ALL | HINTS, false);
         s.plan();
-        assert_eq!(s.pending, [0, last]);
+        assert_eq!(s.pending, [last]);
     }
 }

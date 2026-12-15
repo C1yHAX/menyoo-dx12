@@ -4,6 +4,7 @@ Only reads the UI table. No decompressed game content is written to disk.
 """
 import argparse
 from collections import Counter
+import csv
 import hashlib
 from pathlib import Path
 import re
@@ -75,6 +76,17 @@ def audit(path):
     for name in re.findall(r'"(blip_[a-z0-9_]+)"', source):
         if not name.endswith("_"):
             used.setdefault(name, 0)
+    with (ROOT / "data/styles.tsv").open(encoding="utf-8") as file:
+        mapping = list(csv.DictReader(file, delimiter="\t"))
+    assert set(used) == {row["catalog"] for row in mapping}
+    selected_styles = set()
+    for row in mapping:
+        used.setdefault(row["sprite"], 0)
+        style = row["style"]
+        selected_styles.add(joaat(style) if style.startswith("blip_") else int(style, 16))
+    assert selected_styles <= styles
+    assert joaat("blip_style_store") not in selected_styles
+    print(f"{len(selected_styles)} hint styles verified")
     missing = [name for name in used if joaat(name) not in sprites]
     mission = [name for name in used if name.startswith("blip_mission_")]
     print(f"{len(sprites)} sprite IDs, {len(styles)} style/modifier IDs")

@@ -1,4 +1,5 @@
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::path::Path;
 
@@ -137,6 +138,9 @@ pub struct Place {
     pub name: CString,
     pub xyz: [f32; 3],
     pub sprite: u32,
+    pub style: u32,
+    pub override_sprite: bool,
+    pub linked: bool,
 }
 
 pub fn joaat(text: &str) -> u32 {
@@ -173,6 +177,9 @@ impl Place {
             name: CString::new(name).ok()?,
             xyz,
             sprite: joaat(sprite),
+            style: 0,
+            override_sprite: false,
+            linked: false,
         })
     }
 
@@ -218,6 +225,73 @@ impl Place {
     }
 }
 
+// Regular entries use their real location keys. Coordinates and sprite
+// names are used only for separately requested hint layers.
+pub struct Site {
+    pub key: u32,
+    pub group: u32,
+}
+
+pub fn sites() -> Result<Vec<Site>, String> {
+    let mut keys = HashSet::new();
+    let mut result = Vec::new();
+    for row in include_str!("../data/native.tsv").lines().skip(1) {
+        let mut fields = row.split('\t');
+        let Some(key) = fields.next().and_then(|v| u32::from_str_radix(v, 16).ok()) else {
+            return Err("Invalid location ID".into());
+        };
+        let category = match fields.next() {
+            Some("other_shops") => "groceries",
+            Some(cat) => cat,
+            None => return Err("Missing category".into()),
+        };
+        let bit = GROUPS
+            .iter()
+            .position(|g| g.layer == Regular && g.categories.contains(&category))
+            .ok_or("Unknown native category")?;
+        if key == 0 || !keys.insert(key) {
+            return Err("Invalid or duplicate native ID".into());
+        }
+        result.push(Site {
+            key,
+            group: 1 << bit,
+        });
+    }
+    if result.is_empty() || !result.windows(2).all(|p| p[0].key < p[1].key) {
+        return Err("Missing or unsorted location keys".into());
+    }
+    Ok(result)
+}
+
+fn apply_styles(places: &mut [Place]) -> Result<(), String> {
+    let mut styles = HashMap::new();
+    for line in include_str!("../data/styles.tsv").lines().skip(1) {
+        let [original, sprite, style, mode]: [&str; 4] = line
+            .split('\t')
+            .collect::<Vec<_>>()
+            .try_into()
+            .map_err(|_| "Invalid style row")?;
+        let key = if style.starts_with("blip_style_") {
+            joaat(style)
+        } else {
+            u32::from_str_radix(style, 16).map_err(|_| "Invalid style key")?
+        };
+        if !matches!(mode, "family" | "native")
+            || sprite.starts_with("blip_mission_")
+            || styles
+                .insert(joaat(original), (joaat(sprite), key, mode == "family"))
+                .is_some()
+        {
+            return Err("Invalid or duplicate sprite style".into());
+        }
+    }
+    for p in places {
+        (p.sprite, p.style, p.override_sprite) =
+            *styles.get(&p.sprite).ok_or("Missing map style")?;
+    }
+    Ok(())
+}
+
 pub fn load(folder: Option<&Path>) -> Result<Vec<Place>, String> {
     let mut places: Vec<_> = include_str!("../data/locations.tsv")
         .lines()
@@ -226,6 +300,21 @@ pub fn load(folder: Option<&Path>) -> Result<Vec<Place>, String> {
             Place::from_row(line).ok_or_else(|| format!("Invalid location at line {}", i + 1))
         })
         .collect::<Result<_, _>>()?;
+    for row in include_str!("../data/native.tsv").lines().skip(1) {
+        let idx = row.split('\t').nth(2).ok_or("Missing catalog reference")?;
+        if idx != "-" {
+            let i = idx
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or("Invalid catalog row")?;
+            let p = places.get_mut(i).ok_or("Unknown catalog row")?;
+            if p.linked || p.group & layer_mask(Regular) == 0 {
+                return Err("Invalid native site".into());
+            }
+            p.linked = true;
+        }
+    }
     let atlas = folder
         .map(|p| p.join("names.json"))
         .filter(|f| f.metadata().is_ok_and(|m| m.len() <= 16 * 1024 * 1024))
@@ -243,6 +332,7 @@ pub fn load(folder: Option<&Path>) -> Result<Vec<Place>, String> {
         }
     }
     // With limited free slots prefer common amenities over dense optional groups.
+    apply_styles(&mut places)?;
     places.sort_by_key(|p| p.group);
     Ok(places)
 }
@@ -288,6 +378,49 @@ mod tests {
         let count = places.iter().filter(|p| p.group == atlas).count();
         assert!(count > 0);
         println!("Atlas adds {count} places for a total of {}", places.len());
+    }
+
+    #[test]
+    fn original_stores_and_independent_hint_styles() {
+        let sites = sites().unwrap();
+        assert_eq!(sites.len(), 1746);
+        let places = load(None).unwrap();
+        let store = places
+            .iter()
+            .find(|p| p.name.as_bytes() == b"Eager Beaver Express")
+            .unwrap();
+        let fuel = places
+            .iter()
+            .find(|p| p.name.as_bytes() == b"Eager Beaver Gas")
+            .unwrap();
+        assert!(store.linked && fuel.linked);
+        assert!(
+            sites
+                .iter()
+                .any(|s| s.key == 0x69fddb54 && s.group == store.group)
+        );
+        assert!(
+            sites
+                .iter()
+                .any(|s| s.key == 0x416906e5 && s.group == fuel.group)
+        );
+        assert_ne!(store.group, fuel.group);
+        assert!(
+            places
+                .iter()
+                .all(|p| p.style != 0 && p.style != joaat("blip_style_store"))
+        );
+        for (name, style) in [
+            ("blip_ambient_arcade", "blip_style_ambient_activity"),
+            (
+                "blip_location_police_station",
+                "blip_style_ambient_activity",
+            ),
+            ("blip_ambient_collectible_card", "blip_style_collectible"),
+        ] {
+            let item = places.iter().find(|p| p.sprite == joaat(name)).unwrap();
+            assert_eq!(item.style, joaat(style));
+        }
     }
 
     #[test]

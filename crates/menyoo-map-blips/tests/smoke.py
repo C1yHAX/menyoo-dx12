@@ -34,7 +34,7 @@ def exercise(dll, version, mode, game="none"):
         reads.append(addr)
         if game == "image":
             # Serve only code fingerprints. No runtime manager exists on disk.
-            if length != 64:
+            if length not in (18, 64):
                 return False
             data = IMAGE.get_data(addr - 0x140000000, length)
             if len(data) != length:
@@ -87,9 +87,10 @@ def exercise(dll, version, mode, game="none"):
         assert result == 0, (result, logs)
         try:
             assert 0 < info.api_version <= version, info.api_version
+            assert info.version == b"0.2.0"
             assert menus and menus[0] == b"Map Blips", menus
             switches = [item for item in toggles if item[0] == 1]
-            assert [v[1] for v in switches] == [b"Kartenblips anzeigen", b"Fundorte", b"Geheimnisse"]
+            assert [v[1] for v in switches] == [b"Kartenblips anzeigen", b"Weitere Ortshinweise", b"Fundorte", b"Geheimnisse"]
             assert len(toggles) >= 32, "Missing category controls"
             dll.menyoo_plugin_tick()
             assert not reads, "Disabled plugin read game data"
@@ -99,8 +100,8 @@ def exercise(dll, version, mode, game="none"):
                     Toggle(callback)(enabled, data)
                     dll.menyoo_plugin_tick()
             if game == "image":
-                # Eight build checks once, one manager read per enabled switch.
-                assert len(reads) == 11 and any(b'Karte noch nicht bereit' in msg for msg in logs), logs
+                # Twenty-two build checks once, one manager read per enabled switch.
+                assert len(reads) == 26 and any(b'Karte noch nicht bereit' in msg for msg in logs), logs
             elif game == "wrong":
                 assert reads and any(b'nicht unterst' in msg for msg in logs), logs
             else:
